@@ -9,7 +9,7 @@ const targetDirectory = "src/lib/spotify/model";
 async function generateSpotifyClient() {
   console.log("\nLaunched generate-spotify-client script");
   console.log('Generating Spotify client from OpenApi spec file...\n')
-  await mkdir(targetDirectory, { recursive: true }); // Generate target directory
+  await mkdir(targetDirectory, { recursive: true }); 
 
   const schemas = openapi.components.schemas;
   const typesToGenerate = Object.keys(schemas);
@@ -20,31 +20,65 @@ async function generateSpotifyClient() {
   }
 }
 
-function generateType(typeName, typeSchema) {  
+function generateType(typeName, typeSchema) {
   console.log(`Generating type ${typeName}...`);
 
-  const generatedCode = getGeneratedCode(typeName, typeSchema);
+  const imports = [];
+  const generatedCode = getGeneratedCode(typeName, typeSchema, imports);
 
   writeFile(`${targetDirectory}/${typeName}.ts`, generatedCode);
 }
 
-function getGeneratedCode(typeName, typeSchema) {
-  const generatedType = getGeneratedType(typeSchema);
+function getGeneratedCode(typeName, typeSchema, imports) {
+  const generatedType = getGeneratedType(typeSchema, imports);
 
-  return `export type ${typeName} = ${generatedType};`;
+  const importsCode = imports
+    .map((importedType) => `import { ${importedType} } from "./${importedType}";`)
+    .join("\n");
+
+  return `${importsCode}\n\nexport type ${typeName} = ${generatedType};`;
 }
 
-function getGeneratedType(typeSchema) {
+function getGeneratedType(typeSchema, imports) {
+  
+  if (typeSchema.$ref) {
+    const refName = typeSchema.$ref.split("/").pop();
+
+    if (!imports.includes(refName)) {
+      imports.push(refName);
+    }
+
+    return refName;
+  }
+
   const schemaType = typeSchema.type;
 
-  // TO DO: Generate typescript code from schema
   switch (schemaType) {
     case "number":
     case "integer":
+      return "number";
     case "string":
+      return "string";
     case "boolean":
-    case "array":
+      return "boolean";
     case "object":
+      if (!typeSchema.properties) {
+        return "";
+      }
+
+      const required = typeSchema.required ?? [];
+
+      const properties = Object.entries(typeSchema.properties).map(
+        ([propertyName, propertySchema]) => {
+          const isRequired = required.includes(propertyName);
+          const optionalMarker = isRequired ? "" : "?";
+
+          return `${propertyName}${optionalMarker}: ${getGeneratedType(propertySchema, imports)};`;
+        }
+      );
+
+      return `{\n  ${properties.join("\n  ")}\n}`;
+    case "array":
     default:
       return "";
   }
