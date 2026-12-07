@@ -1,3 +1,3 @@
+import { ChapterBase } from "./ChapterBase";
 
-
-export type SimplifiedChapterObject = ;
+export type SimplifiedChapterObject = ChapterBase;

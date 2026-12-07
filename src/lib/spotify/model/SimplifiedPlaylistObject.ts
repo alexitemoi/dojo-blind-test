@@ -1,17 +1,20 @@
-
+import { ExternalUrlObject } from "./ExternalUrlObject";
+import { ImageObject } from "./ImageObject";
+import { PlaylistOwnerObject } from "./PlaylistOwnerObject";
+import { PlaylistTracksRefObject } from "./PlaylistTracksRefObject";
 
 export type SimplifiedPlaylistObject = {
   collaborative?: boolean;
   description?: string;
-  external_urls?: ;
+  external_urls?: ExternalUrlObject;
   href?: string;
   id?: string;
-  images?: ;
+  images?: ImageObject[];
   name?: string;
-  owner?: ;
+  owner?: PlaylistOwnerObject;
   public?: boolean;
   snapshot_id?: string;
-  tracks?: ;
+  tracks?: PlaylistTracksRefObject;
   type?: string;
   uri?: string;
 };

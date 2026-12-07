@@ -40,7 +40,6 @@ function getGeneratedCode(typeName, typeSchema, imports) {
 }
 
 function getGeneratedType(typeSchema, imports) {
-  
   if (typeSchema.$ref) {
     const refName = typeSchema.$ref.split("/").pop();
 
@@ -49,6 +48,30 @@ function getGeneratedType(typeSchema, imports) {
     }
 
     return refName;
+  }
+
+  if (typeSchema.allOf) {
+    const subTypes = typeSchema.allOf.map((subSchema) =>
+      getGeneratedType(subSchema, imports)
+    );
+
+    return subTypes.join(" & ");
+  }
+
+  if (typeSchema.oneOf) {
+    const unionTypes = typeSchema.oneOf.map((subSchema) =>
+      getGeneratedType(subSchema, imports)
+    );
+
+    return `(${unionTypes.join(" | ")})`;
+  }
+
+  if (typeSchema.enum) {
+    const enumValues = typeSchema.enum.map((value) =>
+      typeof value === "string" ? `"${value}"` : value
+    );
+
+    return enumValues.join(" | ");
   }
 
   const schemaType = typeSchema.type;
@@ -61,6 +84,14 @@ function getGeneratedType(typeSchema, imports) {
       return "string";
     case "boolean":
       return "boolean";
+    case "array":
+      if (!typeSchema.items) {
+        return "";
+      }
+
+      const itemType = getGeneratedType(typeSchema.items, imports);
+
+      return `${itemType}[]`;
     case "object":
       if (!typeSchema.properties) {
         return "";
@@ -78,7 +109,6 @@ function getGeneratedType(typeSchema, imports) {
       );
 
       return `{\n  ${properties.join("\n  ")}\n}`;
-    case "array":
     default:
       return "";
   }

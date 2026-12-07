@@ -9,7 +9,7 @@ export type SectionObject = {
   tempo_confidence?: number;
   key?: number;
   key_confidence?: number;
-  mode?: number;
+  mode?: -1 | 0 | 1;
   mode_confidence?: number;
   time_signature?: TimeSignature;
   time_signature_confidence?: number;
