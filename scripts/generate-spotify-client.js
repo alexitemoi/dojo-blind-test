@@ -40,43 +40,12 @@ function getGeneratedCode(typeName, typeSchema, imports) {
 }
 
 function getGeneratedType(typeSchema, imports) {
-  if (typeSchema.$ref) {
-    const refName = typeSchema.$ref.split("/").pop();
+  if (typeSchema.$ref) return getRefType(typeSchema.$ref, imports);
+  if (typeSchema.allOf) return getIntersectionType(typeSchema.allOf, imports);
+  if (typeSchema.oneOf) return getUnionType(typeSchema.oneOf, imports);
+  if (typeSchema.enum) return getEnumType(typeSchema.enum);
 
-    if (!imports.includes(refName)) {
-      imports.push(refName);
-    }
-
-    return refName;
-  }
-
-  if (typeSchema.allOf) {
-    const subTypes = typeSchema.allOf.map((subSchema) =>
-      getGeneratedType(subSchema, imports)
-    );
-
-    return subTypes.join(" & ");
-  }
-
-  if (typeSchema.oneOf) {
-    const unionTypes = typeSchema.oneOf.map((subSchema) =>
-      getGeneratedType(subSchema, imports)
-    );
-
-    return `(${unionTypes.join(" | ")})`;
-  }
-
-  if (typeSchema.enum) {
-    const enumValues = typeSchema.enum.map((value) =>
-      typeof value === "string" ? `"${value}"` : value
-    );
-
-    return enumValues.join(" | ");
-  }
-
-  const schemaType = typeSchema.type;
-
-  switch (schemaType) {
+  switch (typeSchema.type) {
     case "number":
     case "integer":
       return "number";
@@ -85,33 +54,77 @@ function getGeneratedType(typeSchema, imports) {
     case "boolean":
       return "boolean";
     case "array":
-      if (!typeSchema.items) {
-        return "";
-      }
-
-      const itemType = getGeneratedType(typeSchema.items, imports);
-
-      return `${itemType}[]`;
+      return getArrayType(typeSchema.items, imports);
     case "object":
-      if (!typeSchema.properties) {
-        return "";
-      }
-
-      const required = typeSchema.required ?? [];
-
-      const properties = Object.entries(typeSchema.properties).map(
-        ([propertyName, propertySchema]) => {
-          const isRequired = required.includes(propertyName);
-          const optionalMarker = isRequired ? "" : "?";
-
-          return `${propertyName}${optionalMarker}: ${getGeneratedType(propertySchema, imports)};`;
-        }
-      );
-
-      return `{\n  ${properties.join("\n  ")}\n}`;
+      return getObjectType(typeSchema, imports);
     default:
       return "";
   }
+}
+
+// --- fonctions parce que sinon c'est illisible on comprends rien : ---
+
+function getRefType(ref, imports) {
+  const refName = ref.split("/").pop();
+
+  if (!imports.includes(refName)) {
+    imports.push(refName);
+  }
+
+  return refName;
+}
+
+function getIntersectionType(subSchemas, imports) {
+  const subTypes = subSchemas.map((subSchema) =>
+    getGeneratedType(subSchema, imports)
+  );
+
+  return subTypes.join(" & ");
+}
+
+function getUnionType(subSchemas, imports) {
+  const unionTypes = subSchemas.map((subSchema) =>
+    getGeneratedType(subSchema, imports)
+  );
+
+  return `(${unionTypes.join(" | ")})`;
+}
+
+function getEnumType(values) {
+  const enumValues = values.map((value) =>
+    typeof value === "string" ? `"${value}"` : value
+  );
+
+  return enumValues.join(" | ");
+}
+
+function getArrayType(itemsSchema, imports) {
+  if (!itemsSchema) {
+    return "";
+  }
+
+  const itemType = getGeneratedType(itemsSchema, imports);
+
+  return `${itemType}[]`;
+}
+
+function getObjectType(typeSchema, imports) {
+  if (!typeSchema.properties) {
+    return "";
+  }
+
+  const required = typeSchema.required ?? [];
+
+  const properties = Object.entries(typeSchema.properties).map(
+    ([propertyName, propertySchema]) => {
+      const isRequired = required.includes(propertyName);
+      const optionalMarker = isRequired ? "" : "?";
+
+      return `${propertyName}${optionalMarker}: ${getGeneratedType(propertySchema, imports)};`;
+    }
+  );
+
+  return `{\n  ${properties.join("\n  ")}\n}`;
 }
 
 generateSpotifyClient();
