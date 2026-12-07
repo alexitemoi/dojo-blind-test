@@ -22,6 +22,108 @@ type Round = {
 };
 
 const NUMBER_OF_CHOICES = 3;
+/*
+const fetchTracks = async (): Promise<SpotifyTrack[]> => {
+  if (!apiToken) {
+    throw new Error(
+      'Aucun token Spotify : ajoute VITE_SPOTIFY_TOKEN dans .env.local puis relance `npm run dev`.',
+    );
+  }
+  const response = await fetch(
+    'https://api.spotify.com/v1/me/tracks?limit=50',
+    {
+      headers: { Authorization: 'Bearer ' + apiToken },
+    },
+  );
+
+  if (response.status === 401) {
+    throw new Error(
+      'Token Spotify expiré ou invalide : génères-en un nouveau.',
+    );
+  }
+  if (!response.ok) {
+    throw new Error(`Fetching tracks failed with status ${response.status}`);
+  }
+  const data = (await response.json()) as { items: SavedTrack[] };
+
+  return data.items
+    .map(item => item.track)
+    .filter((track): track is SpotifyTrack => Boolean(track?.id));
+};*/
+import { getUsersSavedTracks } from './lib/spotify/api/tracks/tracks';
+
+const fetchTracks = async (): Promise<SpotifyTrack[]> => {
+  if (!apiToken) {
+    throw new Error(
+      'Aucun token Spotify : ajoute VITE_SPOTIFY_TOKEN dans .env.local puis relance `npm run dev`.',
+    );
+  }
+
+  try {
+    const response = await getUsersSavedTracks(
+      { limit: 50 },
+      { headers: { Authorization: 'Bearer ' + apiToken } },
+    );
+
+    return response.data.items
+      .map(item => item.track)
+      .filter((track): track is SpotifyTrack => Boolean(track?.id));
+  } catch (error) {
+    if (error?.response?.status === 401) {
+      throw new Error('Token Spotify expiré ou invalide : génères-en un nouveau.');
+    }
+    throw error;
+  }
+};
+// Spotify ne fournit plus de preview_url : on récupère l'extrait de 30 s sur Deezer
+// L'API Deezer n'autorise pas le CORS, mais elle supporte le JSONP : on charge la réponse
+// via une balise <script>. Ça marche partout (local, StackBlitz...) sans proxy.
+let jsonpCounter = 0;
+const deezerGet = (path: string): Promise<any> =>
+  new Promise(resolve => {
+    const callbackName = `__deezer_cb_${Date.now()}_${jsonpCounter++}`;
+    const script = document.createElement('script');
+    const separator = path.includes('?') ? '&' : '?';
+
+    const cleanup = (result: unknown) => {
+      clearTimeout(timeout);
+      delete (window as any)[callbackName];
+      script.remove();
+      resolve(result);
+    };
+    const timeout = setTimeout(() => cleanup(null), 8000);
+
+    (window as any)[callbackName] = (data: any) =>
+      cleanup(data?.error ? null : data);
+    script.onerror = () => cleanup(null);
+    script.src = `https://api.deezer.com${path}${separator}output=jsonp&callback=${callbackName}`;
+    document.body.appendChild(script);
+  });
+
+const getDeezerPreview = async (
+  track: SpotifyTrack,
+): Promise<string | null> => {
+  try {
+    // 1. Par ISRC : identifiant unique de l'enregistrement, donc le bon morceau
+    const isrc = track.external_ids?.isrc;
+    if (isrc) {
+      const byIsrc = await deezerGet(`/track/isrc:${encodeURIComponent(isrc)}`);
+      if (byIsrc?.preview) return byIsrc.preview;
+    }
+
+    // 2. Recherche texte en secours
+    const artist = track.artists[0]?.name ?? '';
+    const title = track.name.replace(/\s*[-(].*$/, ''); // retire " - Remastered", "(feat. ...)"
+    const bySearch = await deezerGet(
+      `/search?q=${encodeURIComponent(`artist:"${artist}" track:"${title}"`)}`,
+    );
+    const found = bySearch?.data?.find((t: { preview?: string }) => t.preview);
+    return found?.preview ?? null;
+  } catch (error) {
+    console.error('Erreur lors de la recherche sur Deezer:', error);
+    return null;
+  }
+};
 
 const shuffle = <T,>(items: T[]): T[] => {
   const copy = [...items];
