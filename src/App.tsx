@@ -1,25 +1,23 @@
 import logo from './assets/logo.svg';
 import './App.css';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import swal from 'sweetalert';
+import {
+  createTrackSource,
+  DEFAULT_SOURCE,
+  SOURCE_OPTIONS,
+  type Track,
+  type TrackSource,
+} from './lib/sources';
 
-// Token Spotify temporaire
-const apiToken: string = 'update-me';
-
-type SpotifyTrack = {
-  id: string;
-  name: string;
-  artists: { name: string }[];
-  album: { images: { url: string }[] };
-  external_ids?: { isrc?: string };
-};
-
-type SavedTrack = { track: SpotifyTrack | null };
+// La source des morceaux (stratégie) se choisit avec le sélecteur de la page.
+// Le choix est mémorisé dans le navigateur ; par défaut : VITE_TRACK_SOURCE ou "playlist".
+const SOURCE_STORAGE_KEY = 'blindtest-source';
 
 type Round = {
-  answer: SpotifyTrack;
-  choices: SpotifyTrack[];
+  answer: Track;
+  choices: Track[];
   previewUrl: string;
 };
 
@@ -136,11 +134,14 @@ const shuffle = <T,>(items: T[]): T[] => {
   return copy;
 };
 
-const buildRound = async (tracks: SpotifyTrack[]): Promise<Round | null> => {
+const buildRound = async (
+  trackSource: TrackSource,
+  tracks: Track[],
+): Promise<Round | null> => {
   // On essaie plusieurs morceaux au cas où l'un n'aurait pas d'extrait
   const candidates = shuffle(tracks).slice(0, 5);
   for (const answer of candidates) {
-    const previewUrl = await getDeezerPreview(answer);
+    const previewUrl = await trackSource.getPreviewUrl(answer);
     if (!previewUrl) continue;
 
     const wrongTracks = shuffle(tracks.filter(t => t.id !== answer.id)).slice(
@@ -152,39 +153,90 @@ const buildRound = async (tracks: SpotifyTrack[]): Promise<Round | null> => {
   return null;
 };
 
-const AlbumCover = ({ track }: { track: SpotifyTrack }) => (
-  <img
-    src={track.album.images?.[0]?.url ?? ''}
-    alt={`Pochette de ${track.name}`}
-    style={{ width: 200, height: 200 }}
-  />
-);
+const AlbumCover = ({
+  trackSource,
+  track,
+}: {
+  trackSource: TrackSource;
+  track: Track;
+}) => {
+  const { data: cover } = useQuery({
+    queryKey: ['cover', trackSource.label, track.id],
+    queryFn: () => trackSource.getCoverUrl(track),
+    staleTime: Infinity,
+  });
+  return (
+    <img
+      src={cover ?? ''}
+      alt={`Pochette de ${track.name}`}
+      style={{ width: 200, height: 200 }}
+    />
+  );
+};
 
 const TrackButton = ({
+  trackSource,
   track,
   onClick,
   disabled,
 }: {
-  track: SpotifyTrack;
+  trackSource: TrackSource;
+  track: Track;
   onClick: () => void;
   disabled: boolean;
 }) => (
   <div className="App-track-button">
-    <AlbumCover track={track} />
+    <AlbumCover trackSource={trackSource} track={track} />
     <button onClick={onClick} disabled={disabled}>
       {track.name}
     </button>
   </div>
 );
 
+const SourceSelector = ({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (name: string) => void;
+}) => (
+  <label className="App-source">
+    Source des morceaux :{' '}
+    <select value={value} onChange={event => onChange(event.target.value)}>
+      {SOURCE_OPTIONS.map(option => (
+        <option key={option.name} value={option.name}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  </label>
+);
+
 const App = () => {
+  const [sourceName, setSourceName] = useState(() => {
+    const saved = localStorage.getItem(SOURCE_STORAGE_KEY);
+    return SOURCE_OPTIONS.some(option => option.name === saved)
+      ? saved!
+      : DEFAULT_SOURCE;
+  });
+  const trackSource = useMemo(
+    () => createTrackSource(sourceName),
+    [sourceName],
+  );
+
+  const changeSource = (name: string) => {
+    localStorage.setItem(SOURCE_STORAGE_KEY, name);
+    setSourceName(name);
+    setScore({ good: 0, total: 0 }); // nouvelle source, nouvelle partie
+  };
+
   const {
     data: tracks,
     error,
     isLoading,
   } = useQuery({
-    queryKey: ['tracks'],
-    queryFn: fetchTracks,
+    queryKey: ['tracks', sourceName],
+    queryFn: () => trackSource.fetchTracks(),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -202,26 +254,26 @@ const App = () => {
     setRound(null);
     setAnswered(false);
     setRoundError(null);
-    const newRound = await buildRound(tracks);
+    const newRound = await buildRound(trackSource, tracks);
     if (id !== roundId.current) return; // une manche plus récente a été lancée
     if (newRound) setRound(newRound);
     else
       setRoundError(
         'Impossible de trouver un extrait audio pour ces morceaux.',
       );
-  }, [tracks]);
+  }, [trackSource, tracks]);
 
   useEffect(() => {
     nextRound();
   }, [nextRound]);
 
-  const checkAnswer = async (track: SpotifyTrack) => {
+  const checkAnswer = async (track: Track) => {
     if (!round || answered) return;
     setAnswered(true);
     const isRight = track.id === round.answer.id;
     setScore(s => ({ good: s.good + (isRight ? 1 : 0), total: s.total + 1 }));
 
-    const artist = round.answer.artists.map(a => a.name).join(', ');
+    const artist = round.answer.artists;
     await swal(
       isRight ? 'Bravo !' : 'Dommage !',
       isRight
@@ -233,11 +285,15 @@ const App = () => {
   };
 
   const renderContent = () => {
-    if (isLoading) return <p>Chargement de tes titres Spotify...</p>;
+    if (isLoading)
+      return <p>Chargement des morceaux ({trackSource.label})...</p>;
     if (error) return <p className="App-error">{(error as Error).message}</p>;
     if (tracks && tracks.length < NUMBER_OF_CHOICES)
       return (
-        <p>Il faut au moins {NUMBER_OF_CHOICES} titres likés pour jouer.</p>
+        <p>
+          Il faut au moins {NUMBER_OF_CHOICES} morceaux pour jouer : la source «{' '}
+          {trackSource.label} » en a renvoyé {tracks.length}.
+        </p>
       );
     if (roundError)
       return (
@@ -259,6 +315,7 @@ const App = () => {
         <div className="App-buttons">
           {round.choices.map(track => (
             <TrackButton
+              trackSource={trackSource}
               key={track.id}
               track={track}
               disabled={answered}
@@ -278,6 +335,7 @@ const App = () => {
         <h1 className="App-title">Bienvenue sur le blind test</h1>
       </header>
       <div className="App-images">
+        <SourceSelector value={sourceName} onChange={changeSource} />
         <p className="App-score">
           Score : {score.good} / {score.total}
         </p>

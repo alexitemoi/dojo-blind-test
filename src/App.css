@@ -57,3 +57,8 @@
 .App-error {
   color: #c0392b;
 }
+
+.App-source select {
+  font-size: 1em;
+  padding: 4px 8px;
+}
