@@ -24,7 +24,7 @@ type Round = {
 };
 
 const NUMBER_OF_CHOICES = 3;
-
+/*
 const fetchTracks = async (): Promise<SpotifyTrack[]> => {
   if (!apiToken) {
     throw new Error(
@@ -51,8 +51,32 @@ const fetchTracks = async (): Promise<SpotifyTrack[]> => {
   return data.items
     .map(item => item.track)
     .filter((track): track is SpotifyTrack => Boolean(track?.id));
-};
+};*/
+import { getUsersSavedTracks } from './lib/spotify/api/tracks/tracks';
 
+const fetchTracks = async (): Promise<SpotifyTrack[]> => {
+  if (!apiToken) {
+    throw new Error(
+      'Aucun token Spotify : ajoute VITE_SPOTIFY_TOKEN dans .env.local puis relance `npm run dev`.',
+    );
+  }
+
+  try {
+    const response = await getUsersSavedTracks(
+      { limit: 50 },
+      { headers: { Authorization: 'Bearer ' + apiToken } },
+    );
+
+    return response.data.items
+      .map(item => item.track)
+      .filter((track): track is SpotifyTrack => Boolean(track?.id));
+  } catch (error) {
+    if (error?.response?.status === 401) {
+      throw new Error('Token Spotify expiré ou invalide : génères-en un nouveau.');
+    }
+    throw error;
+  }
+};
 // Spotify ne fournit plus de preview_url : on récupère l'extrait de 30 s sur Deezer
 // L'API Deezer n'autorise pas le CORS, mais elle supporte le JSONP : on charge la réponse
 // via une balise <script>. Ça marche partout (local, StackBlitz...) sans proxy.
